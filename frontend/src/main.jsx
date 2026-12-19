@@ -1,0 +1,223 @@
+import React, { useState as state, useEffect } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  Navigate,
+  Link,
+  NavLink,
+  useParams,
+} from "react-router-dom";
+import { Moon, Sun, Menu, LogOut } from "lucide-react";
+import {
+  Context,
+  useApp,
+  Brand,
+  Language,
+  keys,
+  names,
+  icons,
+} from "./context";
+import { auth, api, list } from "./services/api";
+import { Landing, Login } from "./Public";
+import Library from "./Library";
+import Dashboard from "./Dashboard";
+import { Timer, Settings, Chat } from "./Tools";
+import so from "./locales/so.json";
+import en from "./locales/en.json";
+import "@fontsource/inter/latin-400.css";
+import "@fontsource/inter/latin-600.css";
+import "@fontsource/plus-jakarta-sans/latin-800.css";
+import "./styles/global.css";
+import "./styles/mobile.css";
+
+function Shell() {
+  let { page } = useParams(),
+    [collapsed, toggle] = state(false),
+    { t, user, prefs, prefer, logout } = useApp();
+  if (!user) return <Navigate to="/login" />;
+  let index = keys.indexOf(page);
+  if (index < 0) return <Navigate to="/app/dashboard" />;
+  return (
+    <div className={"shell " + (collapsed ? "toggle" : "")}>
+      <aside>
+        <Brand />
+        {keys.map((key, i) => {
+          let Icon = icons[i];
+          return (
+            <NavLink key={key} onClick={() => toggle(false)} to={"/app/" + key}>
+              <Icon />
+              {t(names[i])}
+            </NavLink>
+          );
+        })}
+        <button onClick={logout}>
+          <LogOut />
+          {t("Logout")}
+        </button>
+      </aside>
+      <main>
+        <header>
+          <button aria-label="Menu" onClick={() => toggle(!collapsed)}>
+            <Menu />
+          </button>
+          <b>{t(names[index])}</b>
+          <div className="push" />
+          <button
+            aria-label="Theme"
+            onClick={() =>
+              prefer({ theme: prefs.theme === "light" ? "dark" : "light" })
+            }
+          >
+            {prefs.theme === "light" ? <Moon /> : <Sun />}
+          </button>
+          <Language />
+          <Link className="avatar" to="/app/settings">
+            {user.avatar || user.first_name[0]}
+          </Link>
+        </header>
+        <article key={page}>
+          {index === 0 || index === 7 ? (
+            <Dashboard analytics={index === 7} />
+          ) : index === 9 ? (
+            <Settings />
+          ) : index === 1 ? (
+            <Chat />
+          ) : (
+            <Library page={page} />
+          )}
+        </article>
+        <Timer />
+      </main>
+    </div>
+  );
+}
+function App() {
+  let [user, setUser] = state(null),
+    [prefs, set] = state({
+      language: localStorage.lang || "en",
+      theme: "light",
+    }),
+    [db, update] = state({}),
+    [ready, start] = state(false),
+    [error, warn] = state(""),
+    [busy, loading] = state(false),
+    [toast, say] = state("");
+  let t = (k) => (prefs.language === "so" ? so : en)[k] || k;
+  async function run(fn, message) {
+    warn("");
+    loading(true);
+    try {
+      await fn();
+      if (message) {
+        say(t(message));
+        setTimeout(() => say(""), 2500);
+      }
+      return true;
+    } catch (e) {
+      let data = e.response?.data;
+      warn(
+        typeof data === "object"
+          ? Object.values(data)
+              .flat()
+              .map((x) => (typeof x === "object" ? JSON.stringify(x) : x))
+              .join(" • ")
+          : "Cannot reach Django. Start the backend.",
+      );
+      return false;
+    } finally {
+      loading(false);
+    }
+  }
+  async function reload() {
+    let entries = await Promise.all(
+      [...keys.slice(1, 7), "goals", "flashcards", "quiz-attempts"].map(
+        async (key) => [key, await list(key)],
+      ),
+    );
+    update({ ...Object.fromEntries(entries), stats: await api("dashboard") });
+  }
+  async function enter() {
+    let u = await api("auth/me"),
+      p = await api("preferences");
+    await reload();
+    set(p);
+    setUser(u);
+  }
+  useEffect(() => {
+    auth("refresh")
+      .then(() => run(enter))
+      .catch(() => {})
+      .finally(() => start(true));
+  }, []);
+  useEffect(() => {
+    document.documentElement.dataset.theme = prefs.theme;
+    document.documentElement.lang = prefs.language;
+    localStorage.lang = prefs.language;
+  }, [prefs]);
+  function prefer(p) {
+    set({ ...prefs, ...p });
+    if (user) run(() => api("preferences", p, "patch"));
+  }
+  function save(path, data, method) {
+    return run(async () => {
+      await api(path, data, method);
+      await reload();
+    }, "Saved");
+  }
+  function remove(path) {
+    return (
+      window.confirm(t("Delete this item and its dependent records?")) &&
+      save(path, {}, "delete")
+    );
+  }
+  function logout() {
+    run(async () => {
+      await auth("logout");
+      location.assign("/");
+    });
+  }
+  return (
+    <Context.Provider
+      value={{
+        user,
+        db,
+        prefs,
+        t,
+        prefer,
+        save,
+        remove,
+        enter,
+        reload,
+        logout,
+        busy,
+        run,
+      }}
+    >
+      {busy && <div className="loading" />}
+      {error && (
+        <button role="alert" className="toast error" onClick={() => warn("")}>
+          {t(error)} ×
+        </button>
+      )}
+      {toast && <div className="toast">{toast}</div>}
+      {!ready ? (
+        <div className="skeleton" />
+      ) : (
+        <Routes>
+          <Route path="/" element={<Landing />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<Login register />} />
+          <Route path="/app/:page" element={<Shell />} />
+          <Route path="*" element={<Navigate to="/" />} />
+        </Routes>
+      )}
+    </Context.Provider>
+  );
+}
+createRoot(document.getElementById("root")).render(
+  <BrowserRouter>
+    <App />
+  </BrowserRouter>,
+);
