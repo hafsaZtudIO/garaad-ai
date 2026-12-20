@@ -2,7 +2,7 @@ import React, { useState as state } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import { useApp } from "./context";
-import { api } from "./services/api";
+import { api, streamReply } from "./services/api";
 export function Rich({ text }) {
   return (
     <Markdown skipHtml remarkPlugins={[gfm]} components={{ img: () => null }}>
@@ -279,7 +279,7 @@ export function Review({ deck }) {
   );
 }
 export function NoteTools({ note }) {
-  let { t, run, reload, busy, db } = useApp(),
+  let { t, run, reload, busy, db, putRecord } = useApp(),
     [output, set] = state(note.summary),
     [language, choose] = state("en");
   function ask(task) {
@@ -296,11 +296,18 @@ export function NoteTools({ note }) {
           data,
         );
         set(t("Saved") + " · " + t(task));
-      } else
-        set(
-          (await api("notes/" + note.id + "/summarize", { task, language }))
-            .result,
+      } else {
+        set("");
+        const answer = await streamReply(
+          "notes/" + note.id + "/summarize",
+          { task, language },
+          set,
         );
+        set(answer);
+        if (task === "Summarize")
+          putRecord("notes", { ...note, summary: answer });
+        return;
+      }
       await reload();
     });
   }

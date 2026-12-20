@@ -5,7 +5,8 @@ from rest_framework import serializers as s, viewsets, routers, filters
 from rest_framework.decorators import action, api_view
 from rest_framework.response import Response
 from .models import *
-from .ai import ask
+from .ai import ask, study_schema, text_response
+from random import SystemRandom
 
 router = routers.SimpleRouter()
 
@@ -70,15 +71,18 @@ class Notes(OwnedView):
     def summarize(self, request, pk):
         obj = self.get_object()
         task = str(request.data.get("task", "Summarize"))
-        result = ask(
+
+        def save(result):
+            if task == "Summarize":
+                obj.summary = result
+                obj.save(update_fields=["summary"])
+
+        return text_response(
             request,
             [dict(role="user", content=task + "\n" + obj.content)],
             request.data.get("language"),
+            save,
         )
-        if task == "Summarize":
-            obj.summary = result
-            obj.save(update_fields=["summary"])
-        return Response({"result": result})
 
 
 class Chats(OwnedView):
@@ -95,15 +99,17 @@ class Chats(OwnedView):
             if not content:
                 raise s.ValidationError("Enter a question")
             history.append(dict(role="user", content=content))
-        answer = ask(request, history[-11:], obj.language)
-        with transaction.atomic():
+
+        @transaction.atomic
+        def save(answer):
             if redo:
                 obj.messages.last().delete()
             else:
                 obj.messages.create(role="user", content=content)
             obj.messages.create(role="assistant", content=answer)
             obj.save()
-        return Response({"result": answer})
+
+        return text_response(request, history[-11:], obj.language, save)
 
     @action(detail=True, methods=["post"])
     def regenerate(self, request, pk):
@@ -124,7 +130,7 @@ class Item(s.Serializer):
         return d
 
 
-def generate(request, schema):
+def generate(request, cards=False):
     d = request.data
     count = d.get("count", 5)
     if count not in [5, 10, 15, 20]:
@@ -136,15 +142,82 @@ def generate(request, schema):
         if d.get("note")
         else str(d.get("topic", ""))
     )
-    prompt = f"Create {count} {d.get('difficulty','')} {d.get('kind','')} items. Return JSON object with items array of {schema}. Source: {source}"
-    data = ask(request, [dict(role="user", content=prompt)], d.get("language"), True)
+    kind = (
+        "cards"
+        if cards
+        else ("boolean" if d.get("kind") == "True or false" else "quiz")
+    )
+    instruction = (
+        "true or false statements with a boolean truth value and explanation"
+        if kind == "boolean"
+        else "distinct glossary entries. Each term is a short concept name. Each definition is a concise phrase describing the concept, without naming it or repeating the term. Use only the facts in the notes if supplied"
+    )
+    prompt = (
+        f"Create exactly {count} {d.get('difficulty','')} {instruction}. "
+        "Return a JSON object with an items array. No duplicate concepts. "
+        "Source material or topic:\n" + source
+    )
+    data = ask(
+        request,
+        [dict(role="user", content=prompt)],
+        d.get("language", "en"),
+        study_schema(kind, count),
+    )
     if (
         not isinstance(data, dict)
         or not isinstance(data.get("items"), list)
         or len(data["items"]) != count
     ):
         raise s.ValidationError("Invalid generated item count")
-    return data["items"]
+    items = data["items"]
+    if any(not isinstance(x, dict) for x in items):
+        raise s.ValidationError("Invalid study material")
+    somali = d.get("language") == "so"
+    if kind == "boolean":
+        for item in items:
+            if type(item.get("truth")) is not bool:
+                raise s.ValidationError("Invalid truth value")
+            item["options"] = ["Run", "Been"] if somali else ["True", "False"]
+            item["correct"] = int(not item["truth"])
+        return items
+
+    # Small local models can repeat answer choices. Sample distractors from
+    # other glossary entries so each question has distinct options.
+    glossary = {}
+    for item in items:
+        if not all(
+            isinstance(item.get(k), str) and item[k].strip()
+            for k in ("term", "definition")
+        ):
+            raise s.ValidationError("Invalid glossary entry")
+        term = item["term"].strip()
+        glossary[term.casefold()] = (term, item["definition"].strip())
+    if len(glossary) != count:
+        raise s.ValidationError("Repeated concepts. Try a longer note or fewer items.")
+    results = []
+    rng = SystemRandom()
+    for key, (term, definition) in glossary.items():
+        if cards:
+            front = f"Waa maxay {term}?" if somali else f"What does {term} mean?"
+            results.append(dict(front=front, back=definition))
+        else:
+            others = [entry[0] for name, entry in glossary.items() if name != key]
+            options = [term, *rng.sample(others, 3)]
+            rng.shuffle(options)
+            question = (
+                "Eraygee ku habboon qeexiddan?"
+                if somali
+                else "Which term matches this definition?"
+            )
+            results.append(
+                dict(
+                    text=f"{question} {definition}",
+                    options=options,
+                    correct=options.index(term),
+                    explanation=f"{term} - {definition}",
+                )
+            )
+    return results
 
 
 class Quizzes(OwnedView):
@@ -152,13 +225,10 @@ class Quizzes(OwnedView):
         items = (
             self.request.data.get("questions")
             if self.action == "create"
-            else generate(
-                self.request,
-                "{text,options:array of choices,correct:zero-based index,explanation}",
-            )
+            else generate(self.request)
         )
         if not isinstance(items, list) or not 1 <= len(items) <= 20:
-            raise s.ValidationError("Provide 1–20 questions")
+            raise s.ValidationError("Provide 1-20 questions")
         questions = Item(data=items, many=True)
         questions.is_valid(raise_exception=True)
         with transaction.atomic():
@@ -208,8 +278,8 @@ class Quizzes(OwnedView):
 
 class Cards(OwnedView):
     @action(detail=False, methods=["post"])
-    @transaction.atomic
     def generate(self, request):
+        deck = None
         if request.data.get("deck"):
             deck = get_object_or_404(
                 FlashcardDeck,
@@ -222,19 +292,22 @@ class Cards(OwnedView):
                 user=request.user,
                 id=s.IntegerField().run_validation(request.data.get("note")),
             )
-            deck = FlashcardDeck.objects.create(
-                user=request.user, title=note.title, subject=note.subject
-            )
-        items = generate(request, "{front:string,back:string}")
-        for item in items:
-            if not isinstance(item, dict) or not all(
-                isinstance(item.get(k), str) and item[k].strip()
-                for k in ("front", "back")
-            ):
-                raise s.ValidationError("Invalid card")
-            Flashcard.objects.create(
-                user=request.user, deck=deck, front=item["front"], back=item["back"]
-            )
+        # Do not lock SQLite during inference or save an empty deck on failure.
+        items = generate(request, cards=True)
+        with transaction.atomic():
+            if deck is None:
+                deck = FlashcardDeck.objects.create(
+                    user=request.user, title=note.title, subject=note.subject
+                )
+            for item in items:
+                if not isinstance(item, dict) or not all(
+                    isinstance(item.get(k), str) and item[k].strip()
+                    for k in ("front", "back")
+                ):
+                    raise s.ValidationError("Invalid card")
+                Flashcard.objects.create(
+                    user=request.user, deck=deck, front=item["front"], back=item["back"]
+                )
         return Response({}, 201)
 
     @action(detail=True, methods=["post"])

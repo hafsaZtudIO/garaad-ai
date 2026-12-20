@@ -93,6 +93,23 @@ function Shell() {
     </div>
   );
 }
+function ProgressNotice() {
+  const { t } = useApp();
+  const [elapsed, setElapsed] = state(0);
+  useEffect(() => {
+    const start = Date.now(),
+      timer = setInterval(
+        () => setElapsed(Math.floor((Date.now() - start) / 1000)),
+        1000,
+      );
+    return () => clearInterval(timer);
+  }, []);
+  return elapsed >= 2 ? (
+    <div className="toast" style={{ pointerEvents: "none" }} role="status">
+      {t("Working…")} {elapsed}s
+    </div>
+  ) : null;
+}
 function App() {
   let [user, setUser] = state(null),
     [prefs, set] = state({
@@ -117,6 +134,10 @@ function App() {
       return true;
     } catch (e) {
       let data = e.response?.data;
+      if (e.code === "ECONNABORTED")
+        data = {
+          detail: "Request timed out. Try a shorter question or fewer items.",
+        };
       warn(
         typeof data === "object"
           ? Object.values(data)
@@ -183,6 +204,11 @@ function App() {
       value={{
         user,
         db,
+        putRecord: (key, row) =>
+          update((old) => ({
+            ...old,
+            [key]: [row, ...old[key].filter((x) => x.id !== row.id)],
+          })),
         prefs,
         t,
         prefer,
@@ -195,7 +221,12 @@ function App() {
         run,
       }}
     >
-      {busy && <div className="loading" />}
+      {busy && (
+        <>
+          <div className="loading" />
+          <ProgressNotice />
+        </>
+      )}
       {error && (
         <button role="alert" className="toast error" onClick={() => warn("")}>
           {t(error)} ×

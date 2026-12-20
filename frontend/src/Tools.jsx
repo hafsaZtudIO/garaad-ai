@@ -1,15 +1,16 @@
 import React, { useState as state, useEffect } from "react";
 import { Timer as Clock } from "lucide-react";
-import { api } from "./services/api";
+import { api, streamReply } from "./services/api";
 import { useApp } from "./context";
 import { Subject } from "./Library";
 import { Rich } from "./Practice";
 export function Chat() {
-  let { db, t, save, run, reload, remove, busy } = useApp(),
+  let { db, t, save, run, putRecord, remove, busy } = useApp(),
     [id, open] = state(null),
     [query, search] = state(""),
     [text, set] = state(""),
     [lang, select] = state("en");
+  const [pending, preview] = state(null);
   let chat = db.conversations.find((c) => c.id === id);
   function send(redo) {
     run(async () => {
@@ -20,21 +21,43 @@ export function Chat() {
           language: lang,
         }));
       open(c.id);
+      if (!chat) putRecord("conversations", c);
+      const previous = redo
+        ? c.messages.slice(0, -1)
+        : [...c.messages, { role: "user", content: text }];
+      const show = (answer) =>
+        preview({
+          id: c.id,
+          messages: [...previous, { role: "assistant", content: answer }],
+        });
+      show("");
       try {
-        await api(
+        const answer = await streamReply(
           "conversations/" + c.id + (redo ? "/regenerate" : "/messages"),
           { content: text },
+          show,
         );
+        putRecord("conversations", {
+          ...c,
+          messages: [...previous, { role: "assistant", content: answer }],
+        });
         set("");
       } finally {
-        await reload();
+        preview(null);
       }
     });
   }
+  const messages =
+    pending && pending.id === id ? pending.messages : chat?.messages;
+  const tail = React.useRef(null);
+  useEffect(() => {
+    if (pending) tail.current?.scrollIntoView({ block: "nearest" });
+  }, [pending]);
   return (
     <div className="chat">
       <div className="box">
         <button
+          disabled={!!pending}
           onClick={() => {
             open(null);
             set("");
@@ -50,7 +73,7 @@ export function Chat() {
         {db.conversations
           .filter((c) => c.title.toLowerCase().includes(query.toLowerCase()))
           .map((c) => (
-            <button key={c.id} onClick={() => open(c.id)}>
+            <button disabled={!!pending} key={c.id} onClick={() => open(c.id)}>
               {c.title}
             </button>
           ))}
@@ -89,7 +112,7 @@ export function Chat() {
             </>
           )}
         </div>
-        {!chat?.messages.length && (
+        {!messages?.length && (
           <>
             <h2>{t("Ask AI Tutor")}</h2>
             {["Explain recursion", "How do I revise for exams?"].map((k) => (
@@ -99,16 +122,17 @@ export function Chat() {
             ))}
           </>
         )}
-        {chat?.messages.map((m, i) => (
+        {messages?.map((m, i) => (
           <div key={i} className={m.role}>
             <b>{m.role === "assistant" ? "GaraadAI" : t("You")}</b>
-            <Rich text={m.content} />
+            <Rich text={m.content || t("Thinking…")} />
             <button onClick={() => navigator.clipboard.writeText(m.content)}>
               {t("Copy")}
             </button>
           </div>
         ))}
-        {!!chat?.messages.length && (
+        <div ref={tail} />
+        {!!messages?.length && (
           <button disabled={busy} onClick={() => send(true)}>
             {t("Regenerate")}
           </button>
@@ -121,6 +145,7 @@ export function Chat() {
         >
           <textarea
             required
+            disabled={!!pending}
             value={text}
             maxLength={8000}
             onChange={(e) => set(e.target.value)}
