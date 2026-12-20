@@ -2,7 +2,7 @@
 
 **Learn. Understand. Excel.** · **Baro. Faham. Guulayso.**
 
-Hafsa Saleban · Software Engineering Student at Gollis University | Full-Stack Developer · [GitHub](https://github.com/hafsaZtudIO)
+Hafsa Saleban · Software Engineering Student  | Full-Stack Developer · [GitHub](https://github.com/hafsaZtudIO)
 
 Students often keep lectures, practice questions and deadlines in different places. GaraadAI puts them in one bilingual workspace. Start with a subject, write a lecture note, test yourself, and schedule revision. A local model can help explain unfamiliar material in Somali or English.
 
