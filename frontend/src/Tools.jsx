@@ -268,80 +268,84 @@ export function Settings() {
         ["preferences", "language theme daily focus short long"],
         ["auth/change-password", "password new"],
         ["account", "password"],
-      ].map(([key, fields]) => (
-        <form
-          key={key}
-          className="box"
-          onSubmit={(e) => {
-            e.preventDefault();
-            let data = Object.fromEntries(new FormData(e.target));
-            if (
-              key === "account" &&
-              !confirm(t("Permanently delete your account?"))
-            )
-              return;
-            run(async () => {
-              await api(
-                key,
-                data,
-                key === "account"
-                  ? "delete"
-                  : key.startsWith("auth")
-                    ? "post"
-                    : "patch",
-              );
-              if (key === "account" || key.startsWith("auth"))
-                location.assign("/login");
-              else await enter();
-            }, "Saved");
-          }}
-        >
-          <h3>{t(key)}</h3>
-          {fields.split(" ").map((k) => (
-            <label key={k}>
-              {t(k)}
-              {["theme", "language"].includes(k) ? (
-                <select name={k} defaultValue={prefs[k]}>
-                  {(k === "theme" ? ["light", "dark"] : ["en", "so"]).map(
-                    (v) => (
-                      <option key={v} value={v}>
-                        {t(v)}
-                      </option>
-                    ),
-                  )}
-                </select>
-              ) : (
-                <input
-                  name={k}
-                  maxLength={k === "avatar" ? 2 : 180}
-                  type={
-                    ["password", "new"].includes(k)
-                      ? "password"
-                      : k === "email"
-                        ? "email"
-                        : key === "preferences"
-                          ? "number"
-                          : "text"
-                  }
-                  required={
-                    ![
-                      "last_name",
-                      "biography",
-                      "field",
-                      "avatar",
-                      "university",
-                    ].includes(k)
-                  }
-                  defaultValue={user[k] ?? prefs[k]}
-                />
-              )}
-            </label>
-          ))}
-          <button disabled={busy} className="primary">
-            {t(key === "account" ? "Delete" : "Save")}
-          </button>
-        </form>
-      ))}
+      ]
+        .filter(
+          ([key]) => import.meta.env.MODE !== "demo" || key === "preferences",
+        )
+        .map(([key, fields]) => (
+          <form
+            key={key}
+            className="box"
+            onSubmit={(e) => {
+              e.preventDefault();
+              let data = Object.fromEntries(new FormData(e.target));
+              if (
+                key === "account" &&
+                !confirm(t("Permanently delete your account?"))
+              )
+                return;
+              run(async () => {
+                await api(
+                  key,
+                  data,
+                  key === "account"
+                    ? "delete"
+                    : key.startsWith("auth")
+                      ? "post"
+                      : "patch",
+                );
+                if (key === "account" || key.startsWith("auth"))
+                  location.assign("/login");
+                else await enter();
+              }, "Saved");
+            }}
+          >
+            <h3>{t(key)}</h3>
+            {fields.split(" ").map((k) => (
+              <label key={k}>
+                {t(k)}
+                {["theme", "language"].includes(k) ? (
+                  <select name={k} defaultValue={prefs[k]}>
+                    {(k === "theme" ? ["light", "dark"] : ["en", "so"]).map(
+                      (v) => (
+                        <option key={v} value={v}>
+                          {t(v)}
+                        </option>
+                      ),
+                    )}
+                  </select>
+                ) : (
+                  <input
+                    name={k}
+                    maxLength={k === "avatar" ? 2 : 180}
+                    type={
+                      ["password", "new"].includes(k)
+                        ? "password"
+                        : k === "email"
+                          ? "email"
+                          : key === "preferences"
+                            ? "number"
+                            : "text"
+                    }
+                    required={
+                      ![
+                        "last_name",
+                        "biography",
+                        "field",
+                        "avatar",
+                        "university",
+                      ].includes(k)
+                    }
+                    defaultValue={user[k] ?? prefs[k]}
+                  />
+                )}
+              </label>
+            ))}
+            <button disabled={busy} className="primary">
+              {t(key === "account" ? "Delete" : "Save")}
+            </button>
+          </form>
+        ))}
     </div>
   );
 }

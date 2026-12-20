@@ -15,3 +15,4 @@ coverage/
 media/
 test-results/
 playwright-report/
+demo-dist/

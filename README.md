@@ -6,6 +6,12 @@ Hafsa Saleban · Software Engineering Student  | Full-Stack Developer · [GitHub
 
 Students often keep lectures, practice questions and deadlines in different places. GaraadAI puts them in one bilingual workspace. Start with a subject, write a lecture note, test yourself, and schedule revision. A local model can help explain unfamiliar material in Somali or English.
 
+[**Try the live demo**](https://hafsaztudio.github.io/hafsa-saleban-portfolio/garaad-ai/)
+
+The guest demo uses sample materials and keeps changes in the current browser tab. Try the SQL quiz, review flashcards or write a note. Choose **Reset demo** to start again. Use fictional data only. Guest scoring runs in the browser. There are no accounts or Django connections in the static build. Optional English AI requires an already available browser LanguageModel. For local Ollama and persistent accounts, follow the setup instructions below.
+
+To rebuild the static demo, run `npm ci` and `npm run build:demo` in frontend, then serve the generated demo-dist directory over HTTPS.
+
 ![Landing page in Edge](screenshots/landing1440.png)
 ![New student dashboard](screenshots/dashboard1440.png)
 

@@ -413,3 +413,25 @@ article {
     transition: none !important;
   }
 }
+
+.guest-note {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 16px 20px;
+  background: var(--lav);
+  color: var(--text);
+  border-radius: 14px;
+  font-size: 13px;
+  margin-bottom: 18px;
+}
+.guest-note strong {
+  font-size: 16px;
+}
+.guest-note div {
+  flex: 1 1 230px;
+}
+.guest-note a {
+  font-weight: 600;
+}

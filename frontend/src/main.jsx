@@ -2,6 +2,7 @@ import React, { useState as state, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
   BrowserRouter,
+  HashRouter,
   Routes,
   Route,
   Navigate,
@@ -32,6 +33,47 @@ import "@fontsource/plus-jakarta-sans/latin-800.css";
 import "./styles/global.css";
 import "./styles/mobile.css";
 
+const guest = import.meta.env.MODE === "demo";
+const Router = guest ? HashRouter : BrowserRouter;
+function GuestNotice({ page }) {
+  const [ready, setReady] = state(false);
+  const { prefs } = useApp();
+  useEffect(() => {
+    import("./services/guest").then((m) => m.available()).then(setReady);
+  }, []);
+  const so = prefs.language === "so";
+  return (
+    <div className="guest-note">
+      <strong>{so ? "Tijaabo" : "Live demo"}</strong>
+      <div>
+        {so
+          ? "Xogtu waxay ku jirtaa tab-kan oo keliya. Ha gelin xog gaar ah."
+          : "Sample workspace · Changes stay in this tab. Use fictional data."}
+        <div>
+          {ready
+            ? so
+              ? "AI Ingiriisi ah ayaa diyaar ah."
+              : "On-device AI available in English. Check generated answers."
+            : so
+              ? "AI lama heli karo. Isku day imtixaanka iyo kaararka."
+              : "Browser AI unavailable. Try the sample quiz or flashcards."}{" "}
+          <a
+            href="https://github.com/hafsaZtudIO/garaad-ai#readme"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {so ? "Hagaha Ollama" : "Ollama setup"} ↗
+          </a>
+        </div>
+      </div>
+      {page === "dashboard" && (
+        <NavLink className="primary" to="/app/quizzes">
+          {so ? "Imtixaan" : "Try a quiz"} →
+        </NavLink>
+      )}
+    </div>
+  );
+}
 function Shell() {
   let { page } = useParams(),
     [collapsed, toggle] = state(false),
@@ -54,7 +96,11 @@ function Shell() {
         })}
         <button onClick={logout}>
           <LogOut />
-          {t("Logout")}
+          {guest
+            ? prefs.language === "so"
+              ? "Dib u bilow"
+              : "Reset demo"
+            : t("Logout")}
         </button>
       </aside>
       <main>
@@ -78,6 +124,7 @@ function Shell() {
           </Link>
         </header>
         <article key={page}>
+          {guest && <GuestNotice page={page} />}
           {index === 0 || index === 7 ? (
             <Dashboard analytics={index === 7} />
           ) : index === 9 ? (
@@ -113,7 +160,7 @@ function ProgressNotice() {
 function App() {
   let [user, setUser] = state(null),
     [prefs, set] = state({
-      language: localStorage.lang || "en",
+      language: guest ? "en" : localStorage.lang || "en",
       theme: "light",
     }),
     [db, update] = state({}),
@@ -175,7 +222,7 @@ function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = prefs.theme;
     document.documentElement.lang = prefs.language;
-    localStorage.lang = prefs.language;
+    if (!guest) localStorage.lang = prefs.language;
   }, [prefs]);
   function prefer(p) {
     set({ ...prefs, ...p });
@@ -194,6 +241,11 @@ function App() {
     );
   }
   function logout() {
+    if (guest) {
+      if (confirm("Reset this tab and restore sample data?"))
+        import("./services/guest").then((m) => m.reset());
+      return;
+    }
     run(async () => {
       await auth("logout");
       location.assign("/");
@@ -237,18 +289,28 @@ function App() {
         <div className="skeleton" />
       ) : (
         <Routes>
-          <Route path="/" element={<Landing />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Login register />} />
+          {guest ? (
+            <Route
+              path="*"
+              element={<Navigate replace to="/app/dashboard" />}
+            />
+          ) : (
+            <>
+              {" "}
+              <Route path="/" element={<Landing />} />
+              <Route path="/login" element={<Login />} />
+              <Route path="/register" element={<Login register />} />
+              <Route path="*" element={<Navigate to="/" />} />
+            </>
+          )}
           <Route path="/app/:page" element={<Shell />} />
-          <Route path="*" element={<Navigate to="/" />} />
         </Routes>
       )}
     </Context.Provider>
   );
 }
 createRoot(document.getElementById("root")).render(
-  <BrowserRouter>
+  <Router>
     <App />
-  </BrowserRouter>,
+  </Router>,
 );

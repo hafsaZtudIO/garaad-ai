@@ -53,7 +53,7 @@ export const icons = [
 export function Brand() {
   return (
     <Link className="brand" to="/">
-      <img width="38" src="/favicon.svg" alt="" />
+      <img width="38" src={import.meta.env.BASE_URL + "favicon.svg"} alt="" />
       <strong>
         Garaad<span>AI</span>
       </strong>
